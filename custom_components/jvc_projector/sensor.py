@@ -36,6 +36,16 @@ SENSORS: tuple[JvcProjectorSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
     ),
     JvcProjectorSensorDescription(
+        key="installation_mode",
+        command=cmd.InstallationMode,
+        device_class=SensorDeviceClass.ENUM,
+    ),
+    JvcProjectorSensorDescription(
+        key="signal",
+        command=cmd.Signal,
+        device_class=SensorDeviceClass.ENUM,
+    ),
+    JvcProjectorSensorDescription(
         key="light_time",
         command=cmd.LightTime,
         device_class=SensorDeviceClass.DURATION,
@@ -151,3 +161,13 @@ class JvcProjectorSensorEntity(JvcProjectorEntity, SensorEntity):
             return self._options_map.get(value)
 
         return value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """Return the user-defined lens memory names."""
+        if self.command is not cmd.InstallationMode:
+            return None
+        return {
+            f"{memory.replace('-', '_')}_name": name
+            for memory, name in self.coordinator.lens_memory_names.items()
+        }

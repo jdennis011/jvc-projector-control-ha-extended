@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from jvcprojector import JvcProjector, JvcProjectorAuthError, JvcProjectorTimeoutError
+from jvcprojector import (
+    JvcProjector,
+    JvcProjectorAuthError,
+    JvcProjectorTimeoutError,
+    command as cmd,
+)
 
 from homeassistant.const import (
     CONF_HOST,
@@ -15,7 +20,11 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.entity_registry import RegistryEntry, async_migrate_entries
 
+from .const import LENS_OPERATION_TIMEOUT
 from .coordinator import JVCConfigEntry, JvcProjectorDataUpdateCoordinator
+
+# The library default (30s) is too short for lens memory loads on NZ models
+cmd.InstallationMode.operation_timeout = LENS_OPERATION_TIMEOUT
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,

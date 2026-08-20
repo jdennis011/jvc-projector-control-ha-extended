@@ -35,6 +35,9 @@
     },
     "entity": {
         "binary_sensor": {
+            "lens_moving": {
+                "name": "Lens moving"
+            },
             "power": {
                 "name": "Power"
             }
@@ -169,6 +172,21 @@
                     "static": "Static"
                 }
             },
+            "installation_mode": {
+                "name": "Installation Mode",
+                "state": {
+                    "memory-1": "Memory 1",
+                    "memory-10": "Memory 10",
+                    "memory-2": "Memory 2",
+                    "memory-3": "Memory 3",
+                    "memory-4": "Memory 4",
+                    "memory-5": "Memory 5",
+                    "memory-6": "Memory 6",
+                    "memory-7": "Memory 7",
+                    "memory-8": "Memory 8",
+                    "memory-9": "Memory 9"
+                }
+            },
             "light_time": {
                 "name": "Light Time"
             },
@@ -197,6 +215,13 @@
                     "on": "On",
                     "standby": "Standby",
                     "warming": "Warming"
+                }
+            },
+            "signal": {
+                "name": "Signal",
+                "state": {
+                    "none": "No signal",
+                    "signal": "Signal"
                 }
             }
         },

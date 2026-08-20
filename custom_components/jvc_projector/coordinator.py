@@ -7,12 +7,18 @@ from datetime import timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
-from jvcprojector import JvcProjector, JvcProjectorTimeoutError, command as cmd
+from jvcprojector import (
+    JvcProjector,
+    JvcProjectorError,
+    JvcProjectorTimeoutError,
+    command as cmd,
+)
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .commands import INSTALLATION_MODE_NAME_COMMANDS
 from .const import NAME
 
 if TYPE_CHECKING:
@@ -30,6 +36,10 @@ CORE_COMMANDS: tuple[type[Command], ...] = (
     cmd.Input,
     cmd.LightTime,
 )
+
+# Commands whose state is meaningful without an active video signal and should
+# be polled whenever the projector is on
+SIGNAL_INDEPENDENT_COMMANDS: tuple[type[Command], ...] = (cmd.InstallationMode,)
 
 TRANSLATIONS = str.maketrans({"+": "p", "%": "p", ":": "x"})
 
@@ -65,6 +75,17 @@ class JvcProjectorDataUpdateCoordinator(DataUpdateCoordinator[dict[str, str]]):
         self.capabilities = self.device.capabilities()
 
         self.state: dict[type[Command], str] = {}
+
+        self.lens_moving: bool = False
+
+        self.lens_memory_names: dict[str, str] = {}
+        self._names_fetched = False
+
+    def set_lens_moving(self, moving: bool) -> None:
+        """Set the lens moving state and notify entities."""
+        if self.lens_moving != moving:
+            self.lens_moving = moving
+            self.async_update_listeners()
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Update state with the current value of a command."""
@@ -112,6 +133,11 @@ class JvcProjectorDataUpdateCoordinator(DataUpdateCoordinator[dict[str, str]]):
         power = await self._update_command_state(cmd.Power, new_state)
 
         if power == cmd.Power.ON:
+            # Fetch lens memory names on the first update after power on so
+            # renames made on the projector are picked up each session
+            if not self._names_fetched or self.state.get(cmd.Power) != cmd.Power.ON:
+                await self._update_lens_memory_names()
+
             signal = await self._update_command_state(cmd.Signal, new_state)
             await self._update_command_state(cmd.Input, new_state)
             await self._update_command_state(cmd.LightTime, new_state)
@@ -134,11 +160,51 @@ class JvcProjectorDataUpdateCoordinator(DataUpdateCoordinator[dict[str, str]]):
                         value = self.state[depend_command]
                     if value and value in depend_values:
                         await self._update_command_state(command, new_state)
+            else:
+                for command in commands:
+                    if command in SIGNAL_INDEPENDENT_COMMANDS:
+                        try:
+                            await self._update_command_state(command, new_state)
+                        except JvcProjectorError as err:
+                            _LOGGER.debug(
+                                "Failed to poll %s without signal: %s",
+                                command.name,
+                                err,
+                            )
 
         elif self.state.get(cmd.Signal) != cmd.Signal.NONE:
             new_state[cmd.Signal] = cmd.Signal.NONE
 
         return new_state
+
+    async def _update_lens_memory_names(self) -> None:
+        """Fetch the user-defined lens memory (installation mode) names."""
+        if not self.supports(cmd.InstallationMode):
+            self._names_fetched = True
+            return
+
+        # Only fetch names for memories the model supports
+        memories = self.get_options_map(cmd.InstallationMode.name)
+
+        names: dict[str, str] = {}
+        for memory, command in INSTALLATION_MODE_NAME_COMMANDS.items():
+            if memory not in memories:
+                continue
+            try:
+                name = await self.device.get(command)
+            except JvcProjectorTimeoutError:
+                raise
+            except JvcProjectorError as err:
+                # Give up until the next power on rather than retrying (and
+                # warning) on every update
+                _LOGGER.warning("Failed to get lens memory names: %s", err)
+                self._names_fetched = True
+                return
+            if name:
+                names[memory] = name
+
+        self.lens_memory_names = names
+        self._names_fetched = True
 
     async def _update_command_state(
         self, command: type[Command], new_state: dict[type[Command], str]

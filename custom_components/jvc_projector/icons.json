@@ -1,6 +1,12 @@
 {
   "entity": {
     "binary_sensor": {
+      "lens_moving": {
+        "default": "mdi:camera-iris",
+        "state": {
+          "on": "mdi:rotate-3d-variant"
+        }
+      },
       "power": {
         "default": "mdi:projector-off",
         "state": {
@@ -37,6 +43,12 @@
     "sensor": {
       "color_depth": {
         "default": "mdi:palette-outline"
+      },
+      "installation_mode": {
+        "default": "mdi:aspect-ratio"
+      },
+      "signal": {
+        "default": "mdi:video-input-hdmi"
       },
       "color_space": {
         "default": "mdi:palette-outline"
