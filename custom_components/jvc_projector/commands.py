@@ -6,9 +6,12 @@ command registry, making it usable with device.get()/set().
 
 from __future__ import annotations
 
+import asyncio
 from typing import Final
 
 from jvcprojector.command.base import Command, Parameter
+from jvcprojector.device import END, HEAD_ACK, HEAD_REF, Device
+from jvcprojector.error import JvcProjectorError, JvcProjectorReadWriteTimeoutError
 
 
 class NameParameter(Parameter):
@@ -117,6 +120,59 @@ class InstallationMode10Name(Command):
     reference = True
     operation = True
     parameter = NameParameter()
+
+
+# Name (INM*) reference queries respond with the ack followed by the raw
+# name bytes only - no "@" response header and no newline terminator (verified
+# on a DLA-NZ7/B5A3). The library's Device._send expects a framed, newline
+# terminated response, so patch in a raw fixed-size read for name commands.
+_original_send = Device._send
+
+
+async def _send_with_raw_ref(self: Device, cmd: Command) -> None:
+    """Send a command, handling headerless fixed-size name responses."""
+    parameter = cmd._parameter  # noqa: SLF001
+    if not cmd.is_ref or not isinstance(parameter, NameParameter):
+        await _original_send(self, cmd)
+        return
+
+    if not self._conn.is_connected():  # noqa: SLF001
+        await self._connect()  # noqa: SLF001
+
+    code = cmd.code.encode()
+    await self._conn.write(HEAD_REF + code + END)  # noqa: SLF001
+
+    try:
+        data = await self._conn.readline()  # noqa: SLF001
+    except asyncio.TimeoutError as e:
+        raise JvcProjectorReadWriteTimeoutError(
+            f"Read timeout for command {cmd.name} ({cmd.code})"
+        ) from e
+
+    if not data.startswith(HEAD_ACK + code[0:2]):
+        raise JvcProjectorError(
+            f"Invalid ack '{data!r}' for command {cmd.name} ({cmd.code})"
+        )
+
+    value = b""
+    while len(value) < parameter.size:
+        try:
+            chunk = await self._conn.read(parameter.size - len(value))  # noqa: SLF001
+        except asyncio.TimeoutError as e:
+            raise JvcProjectorReadWriteTimeoutError(
+                f"Read timeout for command {cmd.name} ({cmd.code}) response"
+            ) from e
+        if not chunk:
+            raise JvcProjectorError(
+                f"Connection closed reading {cmd.name} ({cmd.code}) response"
+            )
+        value += chunk
+
+    cmd.ref_value = value.decode(errors="replace")
+    cmd.ack = True
+
+
+Device._send = _send_with_raw_ref  # noqa: SLF001
 
 
 # Maps InstallationMode values (e.g. "memory-1") to their name command
